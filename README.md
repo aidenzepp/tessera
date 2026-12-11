@@ -93,3 +93,7 @@ Each workaround is commented where it appears in the source:
 - A `kind = "lib"` package needs a `[library]` table that isn't documented,
   so the core stays a `bin`. `build.sh` removes the generated `Main.main()`
   call so the app supplies the entry point.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
