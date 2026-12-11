@@ -1,0 +1,257 @@
+# Hotkey specs: text like "ctrl+opt+left" ↔ a structured Hotkey.
+# The host maps `key` names to platform key codes.
+
+@ public
+class Hotkey {
+    let bool control
+    let bool option
+    let bool command
+    let bool shift
+    let string key
+}
+
+@ public
+fn key_names() → list<string> {
+    mut list<string> keys ← ["left", "right", "up", "down", "return", "space", "delete", "escape", "tab"]
+    for from ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"] let letter {
+        keys.append(letter)
+    }
+    for from ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] let digit {
+        keys.append(digit)
+    }
+    for from ["minus", "equal", "comma", "period", "slash", "semicolon", "quote", "backslash", "grave", "bracketleft", "bracketright"] let punct {
+        keys.append(punct)
+    }
+    for inclusive 12 let i {
+        if i ≻ 0 {
+            keys.append("f§"(i))
+        }
+    }
+    return keys
+}
+
+fn canonical_key(string raw) → string {
+    switch raw {
+        case "enter" {
+            return "return"
+        }
+        case "backspace" {
+            return "delete"
+        }
+        case "esc" {
+            return "escape"
+        }
+        case "←" {
+            return "left"
+        }
+        case "→" {
+            return "right"
+        }
+        case "↑" {
+            return "up"
+        }
+        case "↓" {
+            return "down"
+        }
+        case "-" {
+            return "minus"
+        }
+        case "=" {
+            return "equal"
+        }
+        case "," {
+            return "comma"
+        }
+        case "." {
+            return "period"
+        }
+        case "/" {
+            return "slash"
+        }
+    }
+    return raw
+}
+
+fn is_function_key(string key) → bool {
+    return key.starts_with("f") and key.length() ≻ 1
+}
+
+# Parse "ctrl+opt+left" (case-insensitive; also accepts control/option/alt/
+# command/cmd/shift and ⌃⌥⌘⇧). Needs exactly one key, and at least one
+# modifier unless the key is F1–F12, so a binding never swallows plain typing.
+@ public
+fn parse_hotkey(string spec) → Hotkey ∪ none {
+    mut bool control ← false
+    mut bool option ← false
+    mut bool command ← false
+    mut bool shift ← false
+    mut string key ← ""
+    let list<string> known ← key_names()
+
+    # Bound first: Faber 1.35's Swift backend can't emit a split() call
+    # directly as a loop's sequence.
+    let list<string> parts ← spec.lowercase().split("+")
+    for from parts let part {
+        let string p ← part.trim()
+        switch p {
+            case "ctrl" {
+                control ← true
+            }
+            case "control" {
+                control ← true
+            }
+            case "⌃" {
+                control ← true
+            }
+            case "opt" {
+                option ← true
+            }
+            case "option" {
+                option ← true
+            }
+            case "alt" {
+                option ← true
+            }
+            case "⌥" {
+                option ← true
+            }
+            case "cmd" {
+                command ← true
+            }
+            case "command" {
+                command ← true
+            }
+            case "⌘" {
+                command ← true
+            }
+            case "shift" {
+                shift ← true
+            }
+            case "⇧" {
+                shift ← true
+            }
+            default {
+                if key ≢ "" {
+                    return null
+                }
+                key ← canonical_key(p)
+            }
+        }
+    }
+    if key ≡ "" {
+        return null
+    }
+    if ¬ (key ∈ known) {
+        return null
+    }
+    let bool any_modifier ← control or option or command or shift
+    if ¬ any_modifier and ¬ is_function_key(key) {
+        return null
+    }
+    return Hotkey { control ← control, option ← option, command ← command, shift ← shift, key ← key }
+}
+
+# Canonical text form, the inverse of parse_hotkey.
+# (Built by hand: Faber 1.35's Swift backend has no `join`.)
+@ public
+fn hotkey_spec(Hotkey k) → string {
+    mut string s ← ""
+    if k.control {
+        s ← s + "ctrl+"
+    }
+    if k.option {
+        s ← s + "opt+"
+    }
+    if k.shift {
+        s ← s + "shift+"
+    }
+    if k.command {
+        s ← s + "cmd+"
+    }
+    return s + k.key
+}
+
+fn key_symbol(string key) → string {
+    switch key {
+        case "left" {
+            return "←"
+        }
+        case "right" {
+            return "→"
+        }
+        case "up" {
+            return "↑"
+        }
+        case "down" {
+            return "↓"
+        }
+        case "return" {
+            return "↩"
+        }
+        case "delete" {
+            return "⌫"
+        }
+        case "escape" {
+            return "⎋"
+        }
+        case "tab" {
+            return "⇥"
+        }
+        case "space" {
+            return "Space"
+        }
+        case "minus" {
+            return "-"
+        }
+        case "equal" {
+            return "="
+        }
+        case "comma" {
+            return ","
+        }
+        case "period" {
+            return "."
+        }
+        case "slash" {
+            return "/"
+        }
+        case "semicolon" {
+            return ";"
+        }
+        case "quote" {
+            return "'"
+        }
+        case "backslash" {
+            return "\\"
+        }
+        case "grave" {
+            return "`"
+        }
+        case "bracketleft" {
+            return "["
+        }
+        case "bracketright" {
+            return "]"
+        }
+    }
+    return key.uppercase()
+}
+
+# Display form in macOS menu order: ⌃⌥⇧⌘ then the key, e.g. "⌃⌥←".
+@ public
+fn hotkey_label(Hotkey k) → string {
+    mut string s ← ""
+    if k.control {
+        s ← s + "⌃"
+    }
+    if k.option {
+        s ← s + "⌥"
+    }
+    if k.shift {
+        s ← s + "⇧"
+    }
+    if k.command {
+        s ← s + "⌘"
+    }
+    return s + key_symbol(k.key)
+}

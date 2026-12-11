@@ -1,0 +1,138 @@
++++ faber
+# Tessera's tiling engine. The macOS host compiles this package to Swift
+# (`faber build --target swift`) and links it into the app; run it directly
+# (`faber run core`) to print a sample of every layout. Every module in
+# src/ becomes a Swift namespace named after its file (geometry.fab →
+# `Geometry`), holding its `@ public` declarations.
+#
+# Imports are namespace imports (`let geometry`) because Faber 1.35's Swift
+# backend rejects selective imports (`let { … }`) with E1741.
+
+import from "norma:console"
+import from "./geometry"
+import from "./layouts"
+import from "./hotkeys"
+import from "./actions"
+
+fn show(geometry.Rect r) → string {
+    return "(§, §) §×§"(r.x, r.y, r.w, r.h)
+}
+
+main {
+    let geometry.Rect screen ← geometry.rect(0.0, 25.0, 1440.0, 875.0)
+    let geometry.Rect window ← geometry.rect(200.0, 200.0, 800.0, 500.0)
+    console.print("screen §, gap 8"(show(screen)))
+    for from actions.actions() let x {
+        mut string label ← x.hotkey
+        let hotkeys.Hotkey ∪ none k ← hotkeys.parse_hotkey(x.hotkey)
+        if k ≢ null {
+            label ← hotkeys.hotkey_label(k)
+        }
+        if x.kind ≡ "snap" {
+            console.print("§  §  → §"(label, x.id, show(layouts.snap(x.id, screen, window, 8.0))))
+        }
+        elif x.kind ≡ "tile" {
+            console.print("§  § (3 windows):"(label, x.id))
+            for from layouts.tile(x.id, screen, 3, 8.0, 0.6) let r {
+                console.print("      §"(show(r)))
+            }
+        }
+        else {
+            console.print("§  §"(label, x.id))
+        }
+    }
+}
+
++++ faber test
+import from "./geometry" let geometry
+import from "./layouts" let layouts
+import from "./hotkeys" let hotkeys
+import from "./actions" let actions
+
+test "left half fills the left side with gaps" {
+    let geometry.Rect area ← geometry.rect(0.0, 0.0, 1000.0, 800.0)
+    let geometry.Rect r ← layouts.snap("left-half", area, geometry.rect(0.0, 0.0, 10.0, 10.0), 10.0)
+    assert geometry.near(r, geometry.rect(10.0, 10.0, 485.0, 780.0), 0.01)
+}
+
+test "repeating left half cycles through one half, two thirds, one third" {
+    let geometry.Rect area ← geometry.rect(0.0, 0.0, 1200.0, 800.0)
+    let geometry.Rect half ← layouts.snap("left-half", area, geometry.rect(0.0, 0.0, 10.0, 10.0), 0.0)
+    let geometry.Rect two ← layouts.snap("left-half", area, half, 0.0)
+    let geometry.Rect one ← layouts.snap("left-half", area, two, 0.0)
+    let geometry.Rect back ← layouts.snap("left-half", area, one, 0.0)
+    assert geometry.near(half, geometry.rect(0.0, 0.0, 600.0, 800.0), 0.01)
+    assert geometry.near(two, geometry.rect(0.0, 0.0, 800.0, 800.0), 0.01)
+    assert geometry.near(one, geometry.rect(0.0, 0.0, 400.0, 800.0), 0.01)
+    assert geometry.near(back, half, 0.01)
+}
+
+test "neighbouring halves sit exactly one gap apart" {
+    let geometry.Rect area ← geometry.rect(0.0, 0.0, 1000.0, 800.0)
+    let geometry.Rect l ← layouts.snap("left-half", area, area, 12.0)
+    let geometry.Rect r ← layouts.snap("right-half", area, area, 12.0)
+    assert geometry.near(geometry.rect(r.x - (l.x + l.w), 0.0, 0.0, 0.0), geometry.rect(12.0, 0.0, 0.0, 0.0), 0.01)
+}
+
+test "thirds are equal width" {
+    let geometry.Rect area ← geometry.rect(0.0, 0.0, 1210.0, 800.0)
+    let list<geometry.Rect> rs ← layouts.tile("columns", area, 3, 10.0, 0.5)
+    assert geometry.near(rs[0], geometry.rect(10.0, 10.0, 390.0, 780.0), 0.01)
+    assert geometry.near(rs[1], geometry.rect(410.0, 10.0, 390.0, 780.0), 0.01)
+    assert geometry.near(rs[2], geometry.rect(810.0, 10.0, 390.0, 780.0), 0.01)
+}
+
+test "center keeps the window size" {
+    let geometry.Rect area ← geometry.rect(0.0, 0.0, 1000.0, 800.0)
+    let geometry.Rect r ← layouts.snap("center", area, geometry.rect(5.0, 5.0, 400.0, 200.0), 0.0)
+    assert geometry.near(r, geometry.rect(300.0, 300.0, 400.0, 200.0), 0.01)
+}
+
+test "unknown action leaves the window alone" {
+    let geometry.Rect w ← geometry.rect(1.0, 2.0, 3.0, 4.0)
+    assert geometry.near(layouts.snap("nope", geometry.rect(0.0, 0.0, 100.0, 100.0), w, 0.0), w, 0.0)
+}
+
+test "grid of five uses three columns on the first row and two on the second" {
+    assert layouts.grid_columns(5) ≡ 3
+    let list<geometry.Rect> rs ← layouts.tile("grid", geometry.rect(0.0, 0.0, 1200.0, 800.0), 5, 0.0, 0.5)
+    assert rs.length() ≡ 5
+    assert geometry.near(rs[0], geometry.rect(0.0, 0.0, 400.0, 400.0), 0.01)
+    assert geometry.near(rs[4], geometry.rect(600.0, 400.0, 600.0, 400.0), 0.01)
+}
+
+test "main and stack gives the first window the main column" {
+    let list<geometry.Rect> rs ← layouts.tile("master", geometry.rect(0.0, 0.0, 1000.0, 900.0), 4, 0.0, 0.6)
+    assert geometry.near(rs[0], geometry.rect(0.0, 0.0, 600.0, 900.0), 0.01)
+    assert geometry.near(rs[3], geometry.rect(600.0, 600.0, 400.0, 300.0), 0.01)
+}
+
+test "hotkeys parse, normalise and round-trip" {
+    let hotkeys.Hotkey ∪ none k ← hotkeys.parse_hotkey("Control + Option + ←")
+    assert k ≢ null
+    if k ≢ null {
+        assert hotkeys.hotkey_spec(k) ≡ "ctrl+opt+left"
+        assert hotkeys.hotkey_label(k) ≡ "⌃⌥←"
+    }
+    assert hotkeys.parse_hotkey("a") ≡ null
+    assert hotkeys.parse_hotkey("ctrl+a+b") ≡ null
+    assert hotkeys.parse_hotkey("ctrl+wat") ≡ null
+    assert hotkeys.parse_hotkey("f5") ≢ null
+}
+
+test "every default hotkey parses and is unique" {
+    mut list<string> seen ← empty
+    for from actions.actions() let x {
+        let hotkeys.Hotkey ∪ none k ← hotkeys.parse_hotkey(x.hotkey)
+        assert k ≢ null
+        if k ≢ null {
+            let string spec ← hotkeys.hotkey_spec(k)
+            # Defaults are written canonically; the host compares specs as text.
+            assert spec ≡ x.hotkey
+            assert ¬(spec ∈ seen)
+            seen.append(spec)
+        }
+    }
+    assert actions.find_action("maximize") ≢ null
+    assert actions.find_action("nope") ≡ null
+}

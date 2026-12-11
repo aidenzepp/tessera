@@ -1,0 +1,74 @@
+# The catalogue of everything Tessera can do, with default hotkeys.
+# The host builds its menu, window and hotkey registrations from this list.
+#
+# kind: "snap"    move/resize the focused window (see layouts.snap)
+#       "display" move the focused window to another screen
+#       "tile"    arrange every visible window on the focused screen
+#       "restore" put the focused window back where it was before Tessera moved it
+#       "app"     Tessera itself
+
+@ public
+class Action {
+    let string id
+    let string title
+    let string kind
+    let string group
+    let string hotkey
+}
+
+fn a(string id, string title, string kind, string group, string hotkey) → Action {
+    return Action { id ← id, title ← title, kind ← kind, group ← group, hotkey ← hotkey }
+}
+
+@ public
+fn actions() → list<Action> {
+    mut list<Action> xs ← empty
+    xs.append(a("left-half", "Left Half", "snap", "Halves", "ctrl+opt+left"))
+    xs.append(a("right-half", "Right Half", "snap", "Halves", "ctrl+opt+right"))
+    xs.append(a("top-half", "Top Half", "snap", "Halves", "ctrl+opt+up"))
+    xs.append(a("bottom-half", "Bottom Half", "snap", "Halves", "ctrl+opt+down"))
+    xs.append(a("top-left", "Top Left", "snap", "Quarters", "ctrl+opt+u"))
+    xs.append(a("top-right", "Top Right", "snap", "Quarters", "ctrl+opt+i"))
+    xs.append(a("bottom-left", "Bottom Left", "snap", "Quarters", "ctrl+opt+j"))
+    xs.append(a("bottom-right", "Bottom Right", "snap", "Quarters", "ctrl+opt+k"))
+    xs.append(a("first-third", "First Third", "snap", "Thirds", "ctrl+opt+d"))
+    xs.append(a("center-third", "Center Third", "snap", "Thirds", "ctrl+opt+f"))
+    xs.append(a("last-third", "Last Third", "snap", "Thirds", "ctrl+opt+g"))
+    xs.append(a("first-two-thirds", "First Two Thirds", "snap", "Thirds", "ctrl+opt+e"))
+    xs.append(a("last-two-thirds", "Last Two Thirds", "snap", "Thirds", "ctrl+opt+t"))
+    xs.append(a("maximize", "Maximize", "snap", "Size", "ctrl+opt+return"))
+    xs.append(a("almost-maximize", "Almost Maximize", "snap", "Size", "ctrl+opt+shift+return"))
+    xs.append(a("center", "Center", "snap", "Size", "ctrl+opt+c"))
+    xs.append(a("restore", "Restore", "restore", "Size", "ctrl+opt+delete"))
+    xs.append(a("next-display", "Next Display", "display", "Displays", "ctrl+opt+cmd+right"))
+    xs.append(a("previous-display", "Previous Display", "display", "Displays", "ctrl+opt+cmd+left"))
+    xs.append(a("columns", "Tile in Columns", "tile", "Tile All Windows", "ctrl+opt+shift+1"))
+    xs.append(a("rows", "Tile in Rows", "tile", "Tile All Windows", "ctrl+opt+shift+2"))
+    xs.append(a("grid", "Tile in Grid", "tile", "Tile All Windows", "ctrl+opt+shift+3"))
+    xs.append(a("master", "Main + Stack", "tile", "Tile All Windows", "ctrl+opt+shift+4"))
+    xs.append(a("monocle", "Stack All (Maximize Every Window)", "tile", "Tile All Windows", "ctrl+opt+shift+5"))
+    xs.append(a("show-window", "Show Tessera Window", "app", "Tessera", "ctrl+opt+space"))
+    return xs
+}
+
+# Group names in display order.
+@ public
+fn groups() → list<string> {
+    mut list<string> out ← empty
+    for from actions() let x {
+        if ¬ (x.group ∈ out) {
+            out.append(x.group)
+        }
+    }
+    return out
+}
+
+@ public
+fn find_action(string id) → Action ∪ none {
+    for from actions() let x {
+        if x.id ≡ id {
+            return x
+        }
+    }
+    return null
+}

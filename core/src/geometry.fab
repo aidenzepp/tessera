@@ -1,0 +1,93 @@
+# Rectangles in screen points, top-left origin (the Accessibility API's space).
+
+@ public
+class Rect {
+    let float x
+    let float y
+    let float w
+    let float h
+}
+
+@ public
+fn rect(float x, float y, float w, float h) → Rect {
+    return Rect { x ← x, y ← y, w ← w, h ← h }
+}
+
+@ public
+fn absf(float v) → float {
+    if v ≺ 0.0 {
+        return 0.0 - v
+    }
+    return v
+}
+
+@ public
+fn near(Rect a, Rect b, float tolerance) → bool {
+    return absf(a.x - b.x) ≼ tolerance and absf(a.y - b.y) ≼ tolerance and absf(a.w - b.w) ≼ tolerance and absf(a.h - b.h) ≼ tolerance
+}
+
+# The piece of `area` covered by the fractional rect `f` (each field 0‥1),
+# with `gap` points between neighbouring cells and around the outside.
+# Each axis spans (size − gap) and every cell gives up one gap on its far
+# side, so cells that split an axis evenly come out exactly equal.
+@ public
+fn cell(Rect area, Rect f, float gap) → Rect {
+    let float sw ← area.w - gap
+    let float sh ← area.h - gap
+    let float x0 ← area.x + gap + f.x * sw
+    let float x1 ← area.x + (f.x + f.w) * sw
+    let float y0 ← area.y + gap + f.y * sh
+    let float y1 ← area.y + (f.y + f.h) * sh
+    return Rect { x ← x0, y ← y0, w ← x1 - x0, h ← y1 - y0 }
+}
+
+# Keep `r`'s size (clamped to the area) and centre it in `area`.
+@ public
+fn centered(Rect area, Rect r) → Rect {
+    mut float w ← r.w
+    mut float h ← r.h
+    if w ≻ area.w {
+        w ← area.w
+    }
+    if h ≻ area.h {
+        h ← area.h
+    }
+    return Rect { x ← area.x + (area.w - w) / 2.0, y ← area.y + (area.h - h) / 2.0, w ← w, h ← h }
+}
+
+# Map `r` from one screen area to another, keeping its relative position and size.
+@ public
+fn translate(Rect r, Rect from, Rect to) → Rect {
+    let float sx ← to.w / from.w
+    let float sy ← to.h / from.h
+    let Rect moved ← Rect { x ← to.x + (r.x - from.x) * sx, y ← to.y + (r.y - from.y) * sy, w ← r.w * sx, h ← r.h * sy }
+    return clamp(moved, to)
+}
+
+# Pull `r` fully inside `area`, shrinking it only if it cannot fit.
+@ public
+fn clamp(Rect r, Rect area) → Rect {
+    mut float w ← r.w
+    mut float h ← r.h
+    if w ≻ area.w {
+        w ← area.w
+    }
+    if h ≻ area.h {
+        h ← area.h
+    }
+    mut float x ← r.x
+    mut float y ← r.y
+    if x ≺ area.x {
+        x ← area.x
+    }
+    if y ≺ area.y {
+        y ← area.y
+    }
+    if x + w ≻ area.x + area.w {
+        x ← area.x + area.w - w
+    }
+    if y + h ≻ area.y + area.h {
+        y ← area.y + area.h - h
+    }
+    return Rect { x ← x, y ← y, w ← w, h ← h }
+}

@@ -1,0 +1,175 @@
+# Snap targets and multi-window tiling layouts.
+#
+# Snap actions are described as fractional rects of the usable screen area.
+# Actions with several candidates cycle: pressing "left-half" again while the
+# window already sits at ½ moves it to ⅔, then ⅓, then back to ½.
+
+import from "./geometry"
+
+const float THIRD = 0.3333333333333333
+const float TWO_THIRDS = 0.6666666666666666
+
+@ public
+fn snap_candidates(string action) → list<geometry.Rect> {
+    mut list<geometry.Rect> c ← empty
+    switch action {
+        case "left-half" {
+            c.append(geometry.rect(0.0, 0.0, 0.5, 1.0))
+            c.append(geometry.rect(0.0, 0.0, TWO_THIRDS, 1.0))
+            c.append(geometry.rect(0.0, 0.0, THIRD, 1.0))
+        }
+        case "right-half" {
+            c.append(geometry.rect(0.5, 0.0, 0.5, 1.0))
+            c.append(geometry.rect(THIRD, 0.0, TWO_THIRDS, 1.0))
+            c.append(geometry.rect(TWO_THIRDS, 0.0, THIRD, 1.0))
+        }
+        case "top-half" {
+            c.append(geometry.rect(0.0, 0.0, 1.0, 0.5))
+            c.append(geometry.rect(0.0, 0.0, 1.0, TWO_THIRDS))
+            c.append(geometry.rect(0.0, 0.0, 1.0, THIRD))
+        }
+        case "bottom-half" {
+            c.append(geometry.rect(0.0, 0.5, 1.0, 0.5))
+            c.append(geometry.rect(0.0, THIRD, 1.0, TWO_THIRDS))
+            c.append(geometry.rect(0.0, TWO_THIRDS, 1.0, THIRD))
+        }
+        case "top-left" {
+            c.append(geometry.rect(0.0, 0.0, 0.5, 0.5))
+        }
+        case "top-right" {
+            c.append(geometry.rect(0.5, 0.0, 0.5, 0.5))
+        }
+        case "bottom-left" {
+            c.append(geometry.rect(0.0, 0.5, 0.5, 0.5))
+        }
+        case "bottom-right" {
+            c.append(geometry.rect(0.5, 0.5, 0.5, 0.5))
+        }
+        case "first-third" {
+            c.append(geometry.rect(0.0, 0.0, THIRD, 1.0))
+        }
+        case "center-third" {
+            c.append(geometry.rect(THIRD, 0.0, THIRD, 1.0))
+        }
+        case "last-third" {
+            c.append(geometry.rect(TWO_THIRDS, 0.0, THIRD, 1.0))
+        }
+        case "first-two-thirds" {
+            c.append(geometry.rect(0.0, 0.0, TWO_THIRDS, 1.0))
+        }
+        case "last-two-thirds" {
+            c.append(geometry.rect(THIRD, 0.0, TWO_THIRDS, 1.0))
+        }
+        case "maximize" {
+            c.append(geometry.rect(0.0, 0.0, 1.0, 1.0))
+        }
+        case "almost-maximize" {
+            c.append(geometry.rect(0.05, 0.05, 0.9, 0.9))
+        }
+    }
+    return c
+}
+
+# Where should a window at `current` go when `action` is applied in `area`?
+# Returns `current` unchanged for an action this function does not know.
+@ public
+fn snap(string action, geometry.Rect area, geometry.Rect current, float gap) → geometry.Rect {
+    if action ≡ "center" {
+        return geometry.centered(area, current)
+    }
+    let list<geometry.Rect> candidates ← snap_candidates(action)
+    let int n ← candidates.length()
+    if n ≡ 0 {
+        return current
+    }
+
+    # Find which candidate the window already occupies, then advance.
+    mut int next ← 0
+    for exclusive n let i {
+        if geometry.near(geometry.cell(area, candidates[i], gap), current, 3.0) {
+            next ← (i + 1) % n
+        }
+    }
+    return geometry.cell(area, candidates[next], gap)
+}
+
+fn to_float(int n) → float {
+    return n ↦ float
+}
+
+# Smallest column count whose square holds `count` cells.
+@ public
+fn grid_columns(int count) → int {
+    mut int cols ← 1
+    while cols * cols ≺ count {
+        cols ← cols + 1
+    }
+    return cols
+}
+
+# Frames for `count` windows using `layout`, in window order (the first
+# window is the focused one, and gets the master slot where there is one).
+@ public
+fn tile(string layout, geometry.Rect area, int count, float gap, float main_ratio) → list<geometry.Rect> {
+    mut list<geometry.Rect> out ← empty
+    if count ≼ 0 {
+        return out
+    }
+    let float n ← to_float(count)
+    switch layout {
+        case "columns" {
+            for exclusive count let i {
+                out.append(geometry.cell(area, geometry.rect(to_float(i) / n, 0.0, 1.0 / n, 1.0), gap))
+            }
+        }
+        case "rows" {
+            for exclusive count let i {
+                out.append(geometry.cell(area, geometry.rect(0.0, to_float(i) / n, 1.0, 1.0 / n), gap))
+            }
+        }
+        case "grid" {
+            let int cols ← grid_columns(count)
+            let int rows ← (count + cols - 1) / cols
+            for exclusive count let i {
+                let int row ← i / cols
+                let int col ← i % cols
+
+                # The last row may be short: stretch its windows to fill it.
+                mut int in_row ← cols
+                if row ≡ rows - 1 {
+                    in_row ← count - cols * (rows - 1)
+                }
+                let float fw ← 1.0 / to_float(in_row)
+                let float fh ← 1.0 / to_float(rows)
+                out.append(geometry.cell(area, geometry.rect(to_float(col) * fw, to_float(row) * fh, fw, fh), gap))
+            }
+        }
+        case "master" {
+            if count ≡ 1 {
+                out.append(geometry.cell(area, geometry.rect(0.0, 0.0, 1.0, 1.0), gap))
+            }
+            else {
+                mut float ratio ← main_ratio
+                if ratio ≺ 0.2 {
+                    ratio ← 0.2
+                }
+                if ratio ≻ 0.8 {
+                    ratio ← 0.8
+                }
+                out.append(geometry.cell(area, geometry.rect(0.0, 0.0, ratio, 1.0), gap))
+                let int stack ← count - 1
+                let float sh ← 1.0 / to_float(stack)
+                for exclusive stack let i {
+                    out.append(geometry.cell(area, geometry.rect(ratio, to_float(i) * sh, 1.0 - ratio, sh), gap))
+                }
+            }
+        }
+        case "monocle" {
+            let geometry.Rect full ← geometry.cell(area, geometry.rect(0.0, 0.0, 1.0, 1.0), gap)
+            while out.length() ≺ count {
+                out.append(full)
+            }
+        }
+    }
+    return out
+}
